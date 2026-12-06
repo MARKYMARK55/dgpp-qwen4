@@ -1,5 +1,9 @@
 # DGPP
 
+> **This is a fork with Qwen4-35B-A3B support.** It adds `qwen4_moe` (the RadixArk NVFP4 checkpoint) on one DGX Spark,
+> with a deploy template, a ShareGPT benchmark client and results against vLLM. See [docs/qwen4.md](docs/qwen4.md).
+> Everything else is upstream [HawkBearPig/dgpp](https://github.com/HawkBearPig/dgpp) (Apache-2.0) at `e2830d2b`.
+
 [![CI](https://github.com/HawkBearPig/dgpp/actions/workflows/ci.yml/badge.svg)](https://github.com/HawkBearPig/dgpp/actions/workflows/ci.yml)
 [![GB10 build](https://github.com/HawkBearPig/dgpp/actions/workflows/gb10-build.yml/badge.svg)](https://github.com/HawkBearPig/dgpp/actions/workflows/gb10-build.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)

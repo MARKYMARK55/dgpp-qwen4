@@ -2,7 +2,7 @@
   "model": "RadixArk/Qwen4-35B-A3B-NVFP4",
   "world_size": 1,
   "engine": {
-    "max_concurrency": 4,
+    "max_concurrency": 8,
     "kv_capacity": 262144,
     "kv_dtype": "bf16",
     "bf16_weights": "bf12+bf16",
@@ -22,7 +22,7 @@
     "mtp_expert_format": "bf16_fused"
   },
   "paths": {
-    "resident_cache": "/home/mark/super-bench/dev/dgpp-qwen4-resident"
+    "resident_cache": "./dgpp-qwen4-resident"
   },
   "http": {
     "bind_host": "127.0.0.1",
