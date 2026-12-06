@@ -41,6 +41,44 @@ void rejects(const std::string& source, Value::Members globals, const char* mess
 }
 }  // namespace
 
+// Quotes mean nothing inside a {# comment #}: the Qwen4 template has "processor's" in one, and the lexer read the
+// apostrophe as an opening quote and reported "unterminated tag".
+DGPP_TEST(chat_template_comment_is_plain_text_up_to_the_first_close) {
+  const auto check = [](bool ok, const char* what) {
+    if (!ok) throw std::runtime_error(what);
+  };
+  check(render("a{#- the processor's inputs -#}b") == "ab", "an apostrophe in a comment");
+  check(render("a{# say \"hi #}b") == "ab", "an unbalanced double quote in a comment");
+  check(render("{{ '}}' }}") == "}}", "quotes still protect a closing brace in an output tag");
+}
+
+// Qwen4's template orders pending tool results with sort(attribute='position'); the lexer refused the filter.
+DGPP_TEST(chat_template_sort_filter_orders_by_attribute_and_is_stable) {
+  const auto check = [](bool ok, const char* what) {
+    if (!ok) throw std::runtime_error(what);
+  };
+  const std::string rows = "[{'p': 2, 'n': 'b'}, {'p': 1, 'n': 'a'}, {'p': 2, 'n': 'c'}, {'p': 0, 'n': 'd'}]";
+  const std::string show = "{% for x in r %}{{ x.n }}{% endfor %}";
+  check(render("{% set r = " + rows + " | sort(attribute='p') %}" + show) == "dabc", "ascending by attribute, ties keep their order");
+  check(render("{% set r = " + rows + " | sort(attribute='p', reverse=true) %}" + show) == "bcad", "descending, ties keep their order");
+  check(render("{% for x in ['b', 'A', 'c'] | sort %}{{ x }}{% endfor %}") == "Abc", "strings fold case by default");
+  check(render("{% for x in ['b', 'A', 'c'] | sort(case_sensitive=true) %}{{ x }}{% endfor %}") == "Abc", "uppercase first when case-sensitive");
+  check(render("{% for x in [3, 1, 2] | sort %}{{ x }}{% endfor %}") == "123", "numbers by value");
+}
+
+// Qwen4's template reads message.get('role') and content.get('type'); a dict's get() was "a non-callable value".
+DGPP_TEST(chat_template_dict_get_returns_the_value_or_the_default) {
+  const auto check = [](bool ok, const char* what) {
+    if (!ok) throw std::runtime_error(what);
+  };
+  const std::string m = "{% set m = {'role': 'tool', 'n': 0} %}";
+  check(render(m + "{{ m.get('role') }}") == "tool", "a present key");
+  check(render(m + "{{ m.get('n', 5) }}") == "0", "a present falsy value is not replaced by the default");
+  check(render(m + "{{ m.get('missing', 'dflt') }}") == "dflt", "the default for a missing key");
+  check(render(m + "{% if m.get('missing') is none %}none{% endif %}") == "none", "None when no default is given");
+  check(render(m + "{{ m.role }}") == "tool", "attribute access still reads the key");
+}
+
 DGPP_TEST(chat_template_replace_empty_pattern) {
   struct Case {
     std::string input, replacement, expected;

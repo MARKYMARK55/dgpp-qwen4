@@ -219,7 +219,9 @@ struct Tok {
 };
 
 // Scans for the tag's closing delimiter, skipping quoted string bodies so
-// "{{ '}' }}" and friends cannot terminate early.
+// "{{ '}' }}" and friends cannot terminate early. A comment ({# ... #}) is plain
+// text up to the first "#}": quotes mean nothing inside it, so an apostrophe in
+// prose ("the processor's inputs", Qwen4's template) must not hide the close.
 size_t find_tag_end(std::string_view src, size_t from, char close1,
                     size_t line) {
   char quote = 0;
@@ -230,7 +232,7 @@ size_t find_tag_end(std::string_view src, size_t from, char close1,
         ++k;
       else if (c == quote)
         quote = 0;
-    } else if (c == '\'' || c == '"') {
+    } else if ((c == '\'' || c == '"') && close1 != '#') {
       quote = c;
     } else if (c == close1 && src[k + 1] == '}') {
       return k;
@@ -639,7 +641,8 @@ class ExprParser {
       if (e->name != "capitalize" && e->name != "tojson" &&
           e->name != "replace" && e->name != "length" && e->name != "trim" &&
           e->name != "default" && e->name != "string" && e->name != "safe" &&
-          e->name != "items" && e->name != "float" && e->name != "dictsort")
+          e->name != "items" && e->name != "float" && e->name != "dictsort" &&
+          e->name != "sort")
         fail(line_, "unsupported filter '" + e->name + "'");
       a = std::move(e);
     }
@@ -1378,10 +1381,10 @@ Value Value::get_attr(std::string_view name) const {
   }
   switch (kind_) {
     case Kind::Map:
-      if (name == "items") {  // the dict method, never a key
+      if (name == "items" || name == "get") {  // the dict methods, never keys
         Value v;
         v.kind_ = Kind::Method;
-        v.method_ = 1;
+        v.method_ = name == "items" ? 1 : 8;
         return v;
       }
       for (const auto& m : *object_)
@@ -1595,6 +1598,14 @@ struct Renderer {
       }
       return Value::list_value(std::move(out));
     }
+    if (method == 8) {  // dict.get(key, default=None): the default only when the key is missing
+      if (recv.kind() != Value::Kind::Map) fail(ctx_.line, "'get' called on a non-map");
+      if (args.empty() || args.size() > 2 || args[0].kind() != Value::Kind::String)
+        fail(ctx_.line, "get() takes a string key and an optional default");
+      for (const auto& m : *recv.as_members())
+        if (m.first == args[0].as_string()) return m.second;
+      return args.size() == 2 ? args[1] : Value::null_value();
+    }
     if (method == 2) {  // split(sep)
       if (recv.kind() != Value::Kind::String)
         fail(ctx_.line, "'split' called on a non-string");
@@ -1718,6 +1729,81 @@ struct Renderer {
         }
         default: return Value::number(0.0);
       }
+    }
+    if (name == "sort") {
+      // Jinja's sort(reverse=False, case_sensitive=False, attribute=None): a stable sort of a list, by the items
+      // themselves or by a (dotted) attribute of each. Numbers sort by value, strings by code point (ASCII
+      // case-folded unless case_sensitive); a mix of the two, or any other kind, is refused rather than guessed.
+      // Qwen4's template sorts its pending tool results with sort(attribute='position').
+      if (v.kind() != Value::Kind::List) fail(ctx_.line, "sort: not a list");
+      bool reverse = !args.empty() && args[0].truthy();
+      bool case_sensitive = args.size() > 1 && args[1].truthy();
+      std::string attribute;
+      if (args.size() > 2) {
+        if (args[2].kind() != Value::Kind::String) fail(ctx_.line, "sort: attribute must be a string");
+        attribute = args[2].as_string();
+      }
+      if (args.size() > 3) fail(ctx_.line, "sort: too many arguments");
+      for (const auto& [k, kv] : e.kwargs) {
+        const Value a = eval(*kv);
+        if (k == "reverse") {
+          reverse = a.truthy();
+        } else if (k == "case_sensitive") {
+          case_sensitive = a.truthy();
+        } else if (k == "attribute") {
+          if (a.kind() != Value::Kind::String) fail(ctx_.line, "sort: attribute must be a string");
+          attribute = a.as_string();
+        } else {
+          fail(ctx_.line, "sort: unsupported argument '" + k + "'");
+        }
+      }
+      struct Keyed {
+        bool is_text = false;
+        double number = 0.0;
+        std::string text;
+        size_t index = 0;
+      };
+      std::vector<Keyed> keyed;
+      keyed.reserve(v.as_list().size());
+      for (size_t i = 0; i < v.as_list().size(); ++i) {
+        Value key = v.as_list()[i];
+        if (!attribute.empty()) {
+          size_t from = 0;
+          while (true) {
+            const size_t dot = attribute.find('.', from);
+            key = key.get_attr(std::string_view(attribute).substr(from, dot == std::string::npos ? dot : dot - from));
+            if (dot == std::string::npos) break;
+            from = dot + 1;
+          }
+        }
+        Keyed kd;
+        kd.index = i;
+        if (key.kind() == Value::Kind::Int || key.kind() == Value::Kind::Double || key.kind() == Value::Kind::Bool) {
+          kd.number = key.kind() == Value::Kind::Bool ? (key.truthy() ? 1.0 : 0.0) : key.as_double();
+        } else if (key.kind() == Value::Kind::String) {
+          kd.is_text = true;
+          kd.text = key.as_string();
+          if (!case_sensitive)
+            for (char& ch : kd.text) {
+              if (static_cast<unsigned char>(ch) >= 0x80)
+                fail(ctx_.line, "sort: text outside ASCII needs case_sensitive=true");
+              if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+            }
+        } else {
+          fail(ctx_.line, "sort: a key is not a number or a string");
+        }
+        if (!keyed.empty() && keyed.front().is_text != kd.is_text) fail(ctx_.line, "sort: numbers and strings cannot be compared");
+        keyed.push_back(std::move(kd));
+      }
+      std::stable_sort(keyed.begin(), keyed.end(), [reverse](const Keyed& x, const Keyed& y) {
+        const bool less = x.is_text ? x.text < y.text : x.number < y.number;
+        const bool greater = x.is_text ? y.text < x.text : y.number < x.number;
+        return reverse ? greater : less;
+      });
+      std::vector<Value> out;
+      out.reserve(keyed.size());
+      for (const auto& kd : keyed) out.push_back(v.as_list()[kd.index]);
+      return Value::list_value(std::move(out));
     }
     if (name == "dictsort") {
       // The map's items as [key, value] pairs sorted by key. Jinja folds
