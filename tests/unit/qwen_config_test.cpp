@@ -443,6 +443,56 @@ DGPP_TEST(qwen_config_parses_the_landed_checkpoint_when_present) {
   if (checked == 0) dgpp::test::skip("no eligible checkpoint config under " + root.string());
 }
 
+// Qwen/Qwen4-35B-A3B (qwen4_moe_text, the 2026-12-04 release): the Flash-Next stack at 40 layers, hidden 2048,
+// 256 experts with 8 active. Its text_config differs from kText in sizes and the model type only. Parsed with the
+// fp8 quantization block like the cases above: the shape is what this pins, not the NVFP4 export's modules.
+DGPP_TEST(qwen4_moe_35b_a3b_parses_as_the_flash_next_family) {
+  std::string layers;
+  for (int i = 0; i < 40; ++i) {
+    if (i) layers += ", ";
+    layers += (i + 1) % 4 == 0 ? "\"full_attention\"" : "\"linear_attention\"";
+  }
+  std::string s = kText;
+  s.replace(s.find("[LAYERS]"), 8, "[" + layers + "]");
+  const std::pair<const char*, const char*> patches[] = {
+      {"\"model_type\": \"qwen4_exp_text\"", "\"model_type\": \"qwen4_moe_text\""},
+      {"\"hc_lowrank\": 320", "\"hc_lowrank\": 256"},
+      {"\"hidden_size\": 2560", "\"hidden_size\": 2048"},
+      {"\"linear_num_value_heads\": 48", "\"linear_num_value_heads\": 32"},
+      {"\"make_ngram_vocab_size_divisible_by\": 128", "\"make_ngram_vocab_size_divisible_by\": 512"},
+      {"\"max_position_embeddings\": 262144", "\"max_position_embeddings\": 1048576"},
+      {"\"moe_intermediate_size\": 640", "\"moe_intermediate_size\": 512"},
+      {"\"ngram_vocab_size_base\": 20000000", "\"ngram_vocab_size_base\": 10000000"},
+      {"\"num_attention_heads\": 24", "\"num_attention_heads\": 16"},
+      {"\"num_experts\": 512", "\"num_experts\": 256"},
+      {"\"num_experts_per_tok\": 10", "\"num_experts_per_tok\": 8"},
+      {"\"num_hidden_layers\": 48", "\"num_hidden_layers\": 40"},
+      {"\"ple_embed_dim\": 2560", "\"ple_embed_dim\": 2048"},
+      {"\"shared_expert_intermediate_size\": 640", "\"shared_expert_intermediate_size\": 512"},
+  };
+  for (const auto& p : patches) {
+    const size_t at = s.find(p.first);
+    require(at != std::string::npos, std::string("patch anchor missing: ") + p.first);
+    s.replace(at, std::string(p.first).size(), p.second);
+  }
+  const dgpp::QwenTextConfig c = parse(s);
+  require(c.hidden_size == 2048 && c.num_hidden_layers == 40, "shape");
+  require(c.num_gdn_layers() == 30 && c.num_qsa_layers() == 10, "30 GDN + 10 QSA");
+  require(c.num_experts == 256 && c.num_experts_per_tok == 8, "256 experts, 8 active");
+  require(c.moe_intermediate_size == 512 && c.shared_expert_intermediate_size == 512, "expert width");
+  require(c.mtp_layer() == 40 && c.ple_layer() == 1, "the draft layer and the PLE layer");
+  require(c.hyper_width() == 8192, "4 x 2048");
+  require(c.context_limit() == 1048576, "the checkpoint ceiling");
+  const auto moe = dgpp::minijson::parse(
+      R"({"architectures": ["Qwen4MoeForConditionalGeneration"], "model_type": "qwen4_moe"})");
+  require(dgpp::detect_architecture(moe.root) == dgpp::ModelArchitecture::Qwen4Exp, "qwen4_moe by class name");
+  const auto moe_type = dgpp::minijson::parse(R"({"model_type": "qwen4_moe"})");
+  require(dgpp::detect_architecture(moe_type.root) == dgpp::ModelArchitecture::Qwen4Exp, "qwen4_moe by model_type");
+  const std::string bad = refusal(
+      text_json("\"model_type\": \"qwen4_exp_text\"", "\"model_type\": \"qwen4_other_text\""));
+  require(bad.find("model_type") != std::string::npos, "another model_type is still refused by name");
+}
+
 DGPP_TEST(architecture_detection_names_the_families) {
   const auto glm = dgpp::minijson::parse(R"({"architectures": ["Glm5ForConditionalGeneration"], "model_type": "glm_moe_dsa"})");
   require(dgpp::detect_architecture(glm.root) == dgpp::ModelArchitecture::Glm5, "glm");

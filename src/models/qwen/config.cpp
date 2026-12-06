@@ -116,8 +116,8 @@ QwenTextConfig QwenTextConfig::parse(const minijson::Value& tc,
   if (!tc.is_object()) reject("text_config", "not an object");
   QwenTextConfig c;
   const std::string model_type = optional_string(tc, "model_type", "qwen4_exp_text");
-  if (model_type != "qwen4_exp_text")
-    reject("model_type", "expected qwen4_exp_text, got " + model_type);
+  if (model_type != "qwen4_exp_text" && model_type != "qwen4_moe_text")
+    reject("model_type", "expected qwen4_exp_text or qwen4_moe_text, got " + model_type);
 
   c.hidden_size = require_int(tc, "hidden_size");
   c.vocab_size = require_int(tc, "vocab_size");

@@ -28,7 +28,11 @@ ModelArchitecture detect_architecture(const minijson::Value& root) {
     return ModelArchitecture::GlmMoeDsa;
   if (arch.rfind("Glm5", 0) == 0 || (arch.empty() && type == "glm5_next"))
     return ModelArchitecture::Glm5;
-  if (arch.rfind("Qwen4Exp", 0) == 0 || (arch.empty() && type == "qwen4_exp"))
+  // Qwen4-35B-A3B (qwen4_moe) is the same layer stack as Flash-Next (qwen4_exp): gated DeltaNet and Qwen sparse
+  // attention under hyper-connections, the hashed n-gram embedding and one MTP layer, at other sizes and with the
+  // same tensor names (all 238 name patterns of RadixArk's two NVFP4 releases match). It is served as that family.
+  if (arch.rfind("Qwen4Exp", 0) == 0 || (arch.empty() && type == "qwen4_exp") ||
+      arch.rfind("Qwen4Moe", 0) == 0 || (arch.empty() && type == "qwen4_moe"))
     return ModelArchitecture::Qwen4Exp;
   if (arch.rfind("Glm4Moe", 0) == 0 || (arch.empty() && type == "glm4_moe"))
     return ModelArchitecture::Glm4Moe;
