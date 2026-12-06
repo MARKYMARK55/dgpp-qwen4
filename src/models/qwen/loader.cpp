@@ -96,6 +96,13 @@ float qwen_ngram_table_scale(const QwenTextConfig& cfg, const TensorInfo& t) {
       throw std::runtime_error("qwen loader: '" + t.name + "' is not a positive finite scale");
     return v;
   }
+  if (cfg.ngram_scale_f32) {
+    float v;
+    std::memcpy(&v, t.data, 4);
+    if (!(v > 0.0f) || !std::isfinite(v))
+      throw std::runtime_error("qwen loader: '" + t.name + "' is not a positive finite scale");
+    return v;
+  }
   uint16_t bits;
   std::memcpy(&bits, t.data, 2);
   return bf16_bits_to_float(bits);

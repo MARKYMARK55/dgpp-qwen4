@@ -170,6 +170,9 @@ struct QwenTextConfig {
   bool dense_mxfp8_shipped = false;
   bool mtp_experts_nvfp4 = false;
   bool ngram_table_nvfp4 = false;
+  // The FP8 n-gram table's per-tensor `weight_scale` is an F32 scalar in the Qwen4 (qwen4_moe) releases and a BF16
+  // scalar in the Flash-Next ones. Set from the text config's model_type.
+  bool ngram_scale_f32 = false;
   bool norms_f32 = false;
   bool experts_nvfp4_csf = false;
   //   mtp_experts_nvfp4_csf the draft layer's experts in the CSF form (the

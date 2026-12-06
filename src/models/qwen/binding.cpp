@@ -247,8 +247,8 @@ void expect_ple(TensorList& out, const std::string& p, const QwenTextConfig& cfg
     }
     return;
   }
-  add(out, ep + "ngram_embedding.weight_scale", DType::BF16, {1}, QwenWeightClass::PleTable, layer,
-      -1, QwenTensorRole::NgramScale);
+  add(out, ep + "ngram_embedding.weight_scale", cfg.ngram_scale_f32 ? DType::F32 : DType::BF16, {1},
+      QwenWeightClass::PleTable, layer, -1, QwenTensorRole::NgramScale);
   for (int s = 0; s < cfg.split_ngram_parts; ++s)
     add(out, ep + "ngram_embedding.shard_" + std::to_string(s) + ".weight", DType::F8_E4M3,
         {qwen_ngram_shard_rows(cfg, s), g.head_dim}, QwenWeightClass::PleTable, layer, s,

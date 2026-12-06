@@ -483,6 +483,18 @@ DGPP_TEST(qwen4_moe_35b_a3b_parses_as_the_flash_next_family) {
   require(c.mtp_layer() == 40 && c.ple_layer() == 1, "the draft layer and the PLE layer");
   require(c.hyper_width() == 8192, "4 x 2048");
   require(c.context_limit() == 1048576, "the checkpoint ceiling");
+  // The Qwen4 release stores the FP8 n-gram table's scale as an F32 scalar; Flash-Next stores it as BF16.
+  require(c.ngram_scale_f32 && !parse(text_json()).ngram_scale_f32, "the scale dtype follows the model type");
+  const auto scale_dtype = [](const dgpp::QwenTextConfig& cfg) {
+    for (const auto& t : dgpp::qwen_expected_text_tensors(cfg)) {
+      const std::string suffix = "ple_embedding.ngram_embedding.weight_scale";
+      if (t.name.size() >= suffix.size() && t.name.compare(t.name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        return t.dtype;
+    }
+    throw std::runtime_error("no n-gram weight_scale in the table");
+  };
+  require(scale_dtype(c) == dgpp::DType::F32, "qwen4_moe expects an F32 n-gram scale");
+  require(scale_dtype(parse(text_json())) == dgpp::DType::BF16, "flash-next still expects a BF16 n-gram scale");
   const auto moe = dgpp::minijson::parse(
       R"({"architectures": ["Qwen4MoeForConditionalGeneration"], "model_type": "qwen4_moe"})");
   require(dgpp::detect_architecture(moe.root) == dgpp::ModelArchitecture::Qwen4Exp, "qwen4_moe by class name");
