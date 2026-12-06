@@ -1,0 +1,31 @@
+{
+  "model": "RadixArk/Qwen4-35B-A3B-NVFP4",
+  "world_size": 1,
+  "engine": {
+    "max_concurrency": 4,
+    "kv_capacity": 262144,
+    "kv_dtype": "bf16",
+    "bf16_weights": "bf12+bf16",
+    "ngram_table": "mmap",
+    "default_max_tokens": 32768,
+    "queue_limit": 8,
+    "max_connections": 64,
+    "decode_graph": true,
+    "mtp": true,
+    "mtp_depth": 1,
+    "prefix_cache_gib": 3,
+    "admission": "grow",
+    "admission_window": 256,
+    "model_alias": "Qwen4-35B-A3B",
+    "sampling_candidates": 128,
+    "stats_interval_s": 1,
+    "mtp_expert_format": "bf16_fused"
+  },
+  "paths": {
+    "resident_cache": "/home/mark/super-bench/dev/dgpp-qwen4-resident"
+  },
+  "http": {
+    "bind_host": "127.0.0.1",
+    "port": 18080
+  }
+}
